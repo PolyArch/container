@@ -431,6 +431,9 @@ USAGE
                            Default: yes.
   --shm-size SIZE          Size limit of /dev/shm inside the container, such as 64g.
                            Default: 64g. The limit is not reserved memory.
+  --nas-rw DIR             Mount DIR, an existing directory under /mnt/nas0 that
+                           you can write on this host, read-write at the same path.
+                           The rest of /mnt/nas0 stays read-only. Repeatable.
   --                       Separate container options from the container command.
 
 Behavior:
@@ -980,6 +983,7 @@ add_environment_args() {
 cmd_run() {
     local env_mode="inherit" env_file="" os_type="" network="yes" requested_work_dir=""
     local requested_engine="" engine shm_size="64g"
+    local nas_rw_dirs=() nas_rw_dir nas_rw_real
     local caller_pwd="${CALLER_PWD:-$PWD}" gui_enabled=true tool_name timestamp random_hash image
     local container_user="${USER:-$(whoami)}"
     local achronix_file
@@ -1034,6 +1038,17 @@ cmd_run() {
                 [[ "$2" =~ ^[1-9][0-9]*[bkmgBKMG]?$ ]] \
                     || die "--shm-size must be a number with an optional b, k, m, or g unit"
                 shm_size="$2"
+                shift 2
+                ;;
+            --nas-rw)
+                [[ $# -ge 2 ]] || die "--nas-rw needs a directory under /mnt/nas0"
+                nas_rw_real="$(realpath -e -- "$2" 2>/dev/null)" \
+                    || die "--nas-rw directory does not exist: $2"
+                [[ -d "$nas_rw_real" && "$nas_rw_real" == /mnt/nas0/?* ]] \
+                    || die "--nas-rw must be a directory under /mnt/nas0: $2"
+                [[ -w "$nas_rw_real" ]] \
+                    || die "--nas-rw directory is not writable by $(id -un) on this host: $2"
+                nas_rw_dirs+=("$nas_rw_real")
                 shift 2
                 ;;
             --build-only)
@@ -1117,6 +1132,9 @@ cmd_run() {
         PODMAN_ARGS+=("-v" "$XSOCK:$XSOCK:rw" "-v" "$XAUTH:$XAUTH:rw")
     fi
     [[ -d /mnt/nas0 ]] && PODMAN_ARGS+=("-v" "/mnt/nas0:/mnt/nas0:ro")
+    for nas_rw_dir in "${nas_rw_dirs[@]}"; do
+        PODMAN_ARGS+=("-v" "$nas_rw_dir:$nas_rw_dir:rw")
+    done
     PODMAN_ARGS+=("-v" "$WORK_DIR:/home/$container_user/work:rw")
     achronix_file="$(achronix_accept_file)"
     if [[ -n "$achronix_file" ]]; then

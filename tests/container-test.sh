@@ -391,6 +391,31 @@ test_run_shm_size_option_overrides_default_and_rejects_bad_sizes() {
   assert_not_contains "$(commands)" "podman[run]" || return 1
 }
 
+test_run_nas_rw_option_validates_and_mounts_same_path() {
+  setup_fake_podman
+  trap cleanup_fake_podman RETURN
+  local workdir="$EDA_TEST_TMP/work"
+  mkdir -p "$workdir"
+  printf '%s\n' "$(image_name almalinux8)" >"$EDA_TEST_IMAGES"
+
+  run_container_cli run --os almalinux8 --workdir "$workdir" --nas-rw "$workdir" -- echo hello
+  [[ "$EDA_TEST_LAST_STATUS" -ne 0 ]] || { fail "--nas-rw outside /mnt/nas0 should fail"; return 1; }
+  assert_contains "$EDA_TEST_LAST_OUTPUT" "--nas-rw must be a directory under /mnt/nas0" || return 1
+
+  run_container_cli run --os almalinux8 --workdir "$workdir" --nas-rw /mnt/nas0/no-such-dir-$$ -- echo hello
+  [[ "$EDA_TEST_LAST_STATUS" -ne 0 ]] || { fail "missing --nas-rw dir should fail"; return 1; }
+  assert_contains "$EDA_TEST_LAST_OUTPUT" "--nas-rw directory does not exist" || return 1
+  assert_not_contains "$(commands)" "podman[run]" || return 1
+
+  # The positive case needs a NAS directory this host can write.
+  local nas_dir=/mnt/nas0/software/temp
+  [[ -d "$nas_dir" && -w "$nas_dir" ]] || return 0
+  run_container_cli run --os almalinux8 --workdir "$workdir" --nas-rw "$nas_dir" -- echo hello
+  assert_status "$EDA_TEST_LAST_STATUS" 0 || return 1
+  assert_contains "$(commands)" "[-v][/mnt/nas0:/mnt/nas0:ro]" || return 1
+  assert_contains "$(commands)" "[-v][$nas_dir:$nas_dir:rw]" || return 1
+}
+
 test_run_requires_os() {
   setup_fake_podman
   trap cleanup_fake_podman RETURN
@@ -993,6 +1018,7 @@ run_test test_container_cli_is_standalone
 run_test test_version_variants_are_exact_and_side_effect_free
 run_test test_run_defaults_to_inherit_env_and_host_network
 run_test test_run_shm_size_option_overrides_default_and_rejects_bad_sizes
+run_test test_run_nas_rw_option_validates_and_mounts_same_path
 run_test test_run_requires_os
 run_test test_run_mounts_existing_achronix_accept_file_with_license_marker
 run_test test_run_skips_existing_achronix_file_without_license_marker
