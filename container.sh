@@ -434,6 +434,11 @@ USAGE
   --nas-rw DIR             Mount DIR, an existing directory under /mnt/nas0 that
                            you can write on this host, read-write at the same path.
                            The rest of /mnt/nas0 stays read-only. Repeatable.
+  --nas-stage NASDIR=LOCALDIR
+                           Mount local LOCALDIR read-write at NASDIR, an existing
+                           directory under /mnt/nas0, to build content locally
+                           with its final NAS paths before copying it there.
+                           Repeatable.
   --                       Separate container options from the container command.
 
 Behavior:
@@ -984,6 +989,7 @@ cmd_run() {
     local env_mode="inherit" env_file="" os_type="" network="yes" requested_work_dir=""
     local requested_engine="" engine shm_size="64g"
     local nas_rw_dirs=() nas_rw_dir nas_rw_real
+    local nas_stage_mounts=() nas_stage_nas nas_stage_local
     local caller_pwd="${CALLER_PWD:-$PWD}" gui_enabled=true tool_name timestamp random_hash image
     local container_user="${USER:-$(whoami)}"
     local achronix_file
@@ -1049,6 +1055,19 @@ cmd_run() {
                 [[ -w "$nas_rw_real" ]] \
                     || die "--nas-rw directory is not writable by $(id -un) on this host: $2"
                 nas_rw_dirs+=("$nas_rw_real")
+                shift 2
+                ;;
+            --nas-stage)
+                [[ $# -ge 2 && "$2" == *=* ]] || die "--nas-stage needs NASDIR=LOCALDIR"
+                nas_stage_nas="$(realpath -e -- "${2%%=*}" 2>/dev/null)" \
+                    || die "--nas-stage NAS directory does not exist: ${2%%=*}"
+                [[ -d "$nas_stage_nas" && "$nas_stage_nas" == /mnt/nas0/?* ]] \
+                    || die "--nas-stage NASDIR must be a directory under /mnt/nas0: ${2%%=*}"
+                nas_stage_local="$(realpath -e -- "${2#*=}" 2>/dev/null)" \
+                    || die "--nas-stage local directory does not exist: ${2#*=}"
+                [[ -d "$nas_stage_local" && "$nas_stage_local" != /mnt/nas0 && "$nas_stage_local" != /mnt/nas0/* ]] \
+                    || die "--nas-stage LOCALDIR must be a local directory outside /mnt/nas0: ${2#*=}"
+                nas_stage_mounts+=("$nas_stage_local:$nas_stage_nas:rw")
                 shift 2
                 ;;
             --build-only)
@@ -1134,6 +1153,9 @@ cmd_run() {
     [[ -d /mnt/nas0 ]] && PODMAN_ARGS+=("-v" "/mnt/nas0:/mnt/nas0:ro")
     for nas_rw_dir in "${nas_rw_dirs[@]}"; do
         PODMAN_ARGS+=("-v" "$nas_rw_dir:$nas_rw_dir:rw")
+    done
+    for nas_rw_dir in "${nas_stage_mounts[@]}"; do
+        PODMAN_ARGS+=("-v" "$nas_rw_dir")
     done
     PODMAN_ARGS+=("-v" "$WORK_DIR:/home/$container_user/work:rw")
     achronix_file="$(achronix_accept_file)"

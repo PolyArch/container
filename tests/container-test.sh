@@ -416,6 +416,29 @@ test_run_nas_rw_option_validates_and_mounts_same_path() {
   assert_contains "$(commands)" "[-v][$nas_dir:$nas_dir:rw]" || return 1
 }
 
+test_run_nas_stage_option_mounts_local_dir_at_nas_path() {
+  setup_fake_podman
+  trap cleanup_fake_podman RETURN
+  local workdir="$EDA_TEST_TMP/work" stage="$EDA_TEST_TMP/stage"
+  mkdir -p "$workdir" "$stage"
+  printf '%s\n' "$(image_name almalinux8)" >"$EDA_TEST_IMAGES"
+
+  run_container_cli run --os almalinux8 --workdir "$workdir" --nas-stage "$stage" -- echo hello
+  [[ "$EDA_TEST_LAST_STATUS" -ne 0 ]] || { fail "--nas-stage without = should fail"; return 1; }
+  assert_contains "$EDA_TEST_LAST_OUTPUT" "--nas-stage needs NASDIR=LOCALDIR" || return 1
+
+  run_container_cli run --os almalinux8 --workdir "$workdir" --nas-stage "$stage=$stage" -- echo hello
+  [[ "$EDA_TEST_LAST_STATUS" -ne 0 ]] || { fail "--nas-stage outside /mnt/nas0 should fail"; return 1; }
+  assert_contains "$EDA_TEST_LAST_OUTPUT" "NASDIR must be a directory under /mnt/nas0" || return 1
+  assert_not_contains "$(commands)" "podman[run]" || return 1
+
+  local nas_dir=/mnt/nas0/software
+  [[ -d "$nas_dir" ]] || return 0
+  run_container_cli run --os almalinux8 --workdir "$workdir" --nas-stage "$nas_dir=$stage" -- echo hello
+  assert_status "$EDA_TEST_LAST_STATUS" 0 || return 1
+  assert_contains "$(commands)" "[-v][$stage:$nas_dir:rw]" || return 1
+}
+
 test_run_requires_os() {
   setup_fake_podman
   trap cleanup_fake_podman RETURN
@@ -1019,6 +1042,7 @@ run_test test_version_variants_are_exact_and_side_effect_free
 run_test test_run_defaults_to_inherit_env_and_host_network
 run_test test_run_shm_size_option_overrides_default_and_rejects_bad_sizes
 run_test test_run_nas_rw_option_validates_and_mounts_same_path
+run_test test_run_nas_stage_option_mounts_local_dir_at_nas_path
 run_test test_run_requires_os
 run_test test_run_mounts_existing_achronix_accept_file_with_license_marker
 run_test test_run_skips_existing_achronix_file_without_license_marker

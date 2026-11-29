@@ -43,6 +43,7 @@ Run options:
 | `--network no` | Use the restricted `container-restricted` network. |
 | `--shm-size <size>` | Size limit of `/dev/shm` inside the container. Defaults to `64g`, which EDA tools that keep databases or simulation state in shared memory need; the engine default of 64 MB is too small. The limit is not reserved memory. |
 | `--nas-rw <dir>` | Mount an existing directory under `/mnt/nas0` read-write at the same path; the rest of `/mnt/nas0` stays read-only. The caller must be able to write the directory on the host, so it is for administrators building shared NAS content, such as compiled simulation libraries, whose embedded paths must match the published location. Repeatable. |
+| `--nas-stage <nasdir>=<localdir>` | Mount a local directory read-write at an existing `/mnt/nas0` path. Content built there records its final NAS paths while the writes stay on local disk; copy it to the NAS afterwards. Repeatable. |
 | `--` | Separate `container run` options from the command to run in the container. |
 
 If `--workdir` is omitted, `container run` creates a `container-work_*`
